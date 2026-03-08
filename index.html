@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#16120e" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Dear Diary" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="apple-touch-icon" href="icon-192.png" />
+  <title>Dear Diary</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;1,400&family=Lora:ital,wght@0,400;0,500;1,400&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body, #root { width: 100%; min-height: 100vh; background: #16120e; }
+    body { font-family: 'Lora', Georgia, serif; color: #e8dcc8; overscroll-behavior: none; }
+    ::-webkit-scrollbar { display: none; }
+    @keyframes fadeUp { from { opacity:0; transform:translateY(14px); } to { opacity:1; transform:translateY(0); } }
+    @keyframes dot { 0%,80%,100% { transform:scale(.5); opacity:.3; } 40% { transform:scale(1); opacity:1; } }
+    .screen { animation: fadeUp 0.3s ease; }
+    .card:active { opacity: 0.75; }
+    .fab:active { transform: scale(0.93); }
+    button { -webkit-user-select: none; user-select: none; }
+    textarea, input { -webkit-user-select: text; user-select: text; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+
+  <script type="text/babel">
+    const { useState, useRef, useEffect } = React;
+
+    const MOODS = [
+      { emoji: "🌤️", label: "Good" },
+      { emoji: "🌧️", label: "Low" },
+      { emoji: "🔥", label: "Excited" },
+      { emoji: "🌙", label: "Reflective" },
+      { emoji: "😤", label: "Frustrated" },
+      { emoji: "💫", label: "Inspired" },
+    ];
+
+    const SAMPLES = [
+      {
+        id: 1, date: "March 5, 2026", mood: MOODS[3],
+        title: "First steps into something new",
+        content: "Started learning Python today. It felt strange at first — like picking up a pen with the wrong hand. But by the third hour, something clicked. I wrote a loop that actually did what I wanted it to do and felt genuinely proud of something small. Maybe that's how all big things begin.",
+        reflection: "There's something beautiful about that moment when confusion lifts and clarity arrives. Every expert was once a beginner who refused to quit. This small click you felt today is the same spark that once lit up every great programmer's mind.",
+        loadingReflection: false,
+      },
+      {
+        id: 2, date: "March 7, 2026", mood: MOODS[5],
+        title: "The ballistic project",
+        content: "Spent the afternoon building a trajectory simulation in Colab. Physics, math, and code all at once — it was chaos, honestly. But watching the arc render on the graph felt like magic. Like I made something real out of numbers. I want more of this feeling.",
+        reflection: "You turned equations into motion today — that's not just coding, that's a kind of art. The intersection of physics and programming you're exploring is where the most interesting minds live. Keep chasing that feeling.",
+        loadingReflection: false,
+      },
+    ];
+
+    function fmtDate(d) {
+      return new Date(d).toLocaleDateString("en-US", { year:"numeric", month:"long", day:"numeric" });
+    }
+
+    async function getReflection(entry) {
+      const res = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: "claude-sonnet-4-20250514",
+          max_tokens: 1000,
+          system: "You are a warm, wise diary companion. Respond with a single short paragraph (3-5 sentences) — thoughtful, poetic, personal. Speak directly to them. No greetings, no sign-offs.",
+          messages: [{ role: "user", content: `My diary entry titled "${entry.title}":\n\n${entry.content}` }],
+        }),
+      });
+      const data = await res.json();
+      return data.content?.[0]?.text || "A moment worth remembering.";
+    }
+
+    const G = "#c8a96e";
+
+    function App() {
+      const [entries, setEntries] = useState(() => {
+        try { const s = localStorage.getItem("diary_entries"); return s ? JSON.parse(s) : SAMPLES; } catch { return SAMPLES; }
+      });
+      const [screen, setScreen] = useState("home");
+      const [active, setActive] = useState(null);
+      const [form, setForm] = useState({ title:"", content:"", mood: MOODS[0] });
+      const [saving, setSaving] = useState(false);
+      const taRef = useRef(null);
+
+      useEffect(() => {
+        try { localStorage.setItem("diary_entries", JSON.stringify(entries)); } catch {}
+      }, [entries]);
+
+      useEffect(() => {
+        if (screen === "write") setTimeout(() => taRef.current?.focus(), 300);
+      }, [screen]);
+
+      const save = async () => {
+        if (!form.title.trim() || !form.content.trim() || saving) return;
+        setSaving(true);
+        const e = { id: Date.now(), date: fmtDate(new Date()), mood: form.mood, title: form.title, content: form.content, reflection: null, loadingReflection: true };
+        setEntries(p => [e, ...p]);
+        setActive(e);
+        setForm({ title:"", content:"", mood: MOODS[0] });
+        setScreen("read");
+        setSaving(false);
+        try {
+          const reflection = await getReflection(e);
+          const upd = x => x.id === e.id ? { ...x, reflection, loadingReflection: false } : x;
+          setEntries(p => p.map(upd));
+          setActive(p => p?.id === e.id ? { ...p, reflection, loadingReflection: false } : p);
+        } catch {
+          const upd = x => x.id === e.id ? { ...x, reflection: "Some moments speak quietly — but they speak.", loadingReflection: false } : x;
+          setEntries(p => p.map(upd));
+          setActive(p => p?.id === e.id ? { ...p, reflection: "Some moments speak quietly — but they speak.", loadingReflection: false } : p);
+        }
+      };
+
+      const open = e => { setActive(e); setScreen("read"); };
+      const del = id => { setEntries(p => p.filter(e => e.id !== id)); setScreen("home"); };
+      const go = s => setScreen(s);
+
+      return (
+        <div style={{ width:"100%", minHeight:"100vh", background:"#16120e", position:"relative", overflowX:"hidden" }}>
+          {/* Grain */}
+          <div style={{ position:"fixed", inset:0, backgroundImage:`url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E")`, backgroundSize:"200px 200px", pointerEvents:"none", zIndex:50, opacity:0.5 }} />
+
+          {/* HOME */}
+          {screen === "home" && (
+            <div className="screen" style={{ minHeight:"100vh", display:"flex", flexDirection:"column" }}>
+              <div style={{ padding:"56px 22px 20px", display:"flex", alignItems:"center", justifyContent:"space-between", borderBottom:"1px solid #261e14" }}>
+                <div style={{ display:"flex", alignItems:"center", gap:12 }}>
+                  <div style={{ width:46, height:46, borderRadius:"50%", background:`linear-gradient(135deg, ${G}, #8a6a32)`, display:"flex", alignItems:"center", justifyContent:"center", fontFamily:"'Playfair Display',serif", fontSize:20, fontWeight:600, color:"#1e1812", flexShrink:0 }}>D</div>
+                  <div>
+                    <div style={{ fontFamily:"'Playfair Display',serif", fontSize:18, fontWeight:600, color:"#e8dcc8", lineHeight:1.2 }}>Dear Diary</div>
+                    <div style={{ fontSize:10, color:"#5a4a34", letterSpacing:"0.1em", textTransform:"uppercase", marginTop:3 }}>Personal Journal</div>
+                  </div>
+                </div>
+                <div style={{ fontSize:11, color:"#4a3a28", letterSpacing:"0.08em" }}>{entries.length} entries</div>
+              </div>
+
+              <div style={{ padding:"26px 22px", borderBottom:"1px solid #1c1810" }}>
+                <div style={{ fontFamily:"'Playfair Display',serif", fontSize:16, fontStyle:"italic", color:G, lineHeight:1.7, marginBottom:8 }}>"Writing is the act of discovering what you believe."</div>
+                <div style={{ fontSize:12, color:"#3a3020", letterSpacing:"0.06em" }}>— David Hare</div>
+              </div>
+
+              <div style={{ padding:"22px 16px", display:"flex", flexDirection:"column", gap:12, flex:1 }}>
+                <div style={{ textAlign:"center", fontSize:10, letterSpacing:"0.14em", textTransform:"uppercase", color:"#332a1c", marginBottom:4 }}>— recent entries —</div>
+                {entries.length === 0 && <div style={{ textAlign:"center", color:"#4a3e2e", fontStyle:"italic", fontSize:14, padding:"40px 0", lineHeight:1.9 }}>Nothing yet. Tap + to begin.</div>}
+                {entries.map(e => (
+                  <button key={e.id} className="card" onClick={() => open(e)} style={{ background:"#1c1812", border:"1px solid #272016", borderRadius:14, padding:"16px 18px", textAlign:"left", cursor:"pointer", width:"100%" }}>
+                    <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:8 }}>
+                      <span style={{ fontSize:12, color:`${G}99`, background:`${G}0f`, border:`1px solid ${G}22`, borderRadius:20, padding:"3px 10px" }}>{e.mood.emoji} {e.mood.label}</span>
+                      <span style={{ fontSize:11, color:"#3a3020" }}>{e.date}</span>
+                    </div>
+                    <div style={{ fontFamily:"'Playfair Display',serif", fontSize:17, fontWeight:600, color:"#d4c4a8", lineHeight:1.3, marginBottom:6 }}>{e.title}</div>
+                    <div style={{ fontSize:13, color:"#4e4030", lineHeight:1.7, fontStyle:"italic" }}>{e.content.slice(0,90)}…</div>
+                  </button>
+                ))}
+              </div>
+              <div style={{ height:96 }} />
+            </div>
+          )}
+
+          {/* WRITE */}
+          {screen === "write" && (
+            <div className="screen" style={{ minHeight:"100vh", display:"flex", flexDirection:"column" }}>
+              <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", padding:"52px 20px 16px", borderBottom:"1px solid #221c12", position:"sticky", top:0, background:"#16120e", zIndex:10 }}>
+                <button onClick={() => go("home")} style={{ background:"transparent", border:"none", color:G, fontFamily:"'Lora',serif", fontSize:15, cursor:"pointer", padding:"6px 0", minWidth:60 }}>← Back</button>
+                <span style={{ fontFamily:"'Playfair Display',serif", fontSize:15, color:"#6a5a44", fontStyle:"italic" }}>New Entry</span>
+                <button onClick={save} disabled={!form.title.trim() || !form.content.trim() || saving} style={{ background:`linear-gradient(135deg, ${G}, #9a7a42)`, border:"none", borderRadius:20, padding:"8px 22px", color:"#1a1410", fontFamily:"'Lora',serif", fontSize:14, fontWeight:500, cursor:"pointer", opacity:(!form.title.trim() || !form.content.trim() || saving) ? 0.4 : 1 }}>{saving ? "…" : "Save"}</button>
+              </div>
+              <div style={{ padding:"24px 20px", display:"flex", flexDirection:"column", flex:1 }}>
+                <div style={{ fontFamily:"'Playfair Display',serif", fontStyle:"italic", fontSize:13, color:"#5a4a34", marginBottom:18 }}>{fmtDate(new Date())}</div>
+                <div style={{ display:"flex", flexWrap:"wrap", gap:8, marginBottom:22 }}>
+                  {MOODS.map(m => (
+                    <button key={m.label} onClick={() => setForm(f => ({...f, mood:m}))} style={{ background: form.mood.label===m.label ? `${G}18` : "transparent", border: `1px solid ${form.mood.label===m.label ? G+"55" : "#2a2016"}`, borderRadius:20, padding:"6px 14px", fontSize:12, color: form.mood.label===m.label ? G : "#5a4a34", cursor:"pointer", fontFamily:"'Lora',serif" }}>
+                      {m.emoji} {m.label}
+                    </button>
+                  ))}
+                </div>
+                <input value={form.title} onChange={e => setForm(f=>({...f,title:e.target.value}))} placeholder="Title..." style={{ background:"transparent", border:"none", borderBottom:"1px solid #2a2016", padding:"0 0 14px", fontFamily:"'Playfair Display',serif", fontSize:26, fontWeight:600, color:"#e8dcc8", width:"100%", outline:"none", marginBottom:20, caretColor:G }} />
+                <textarea ref={taRef} value={form.content} onChange={e => setForm(f=>({...f,content:e.target.value}))} placeholder={"Dear diary,\n\nToday..."} style={{ background:"transparent", border:"none", fontFamily:"'Lora',serif", fontSize:16, color:"#b8a88a", lineHeight:2.1, width:"100%", minHeight:240, outline:"none", resize:"none", caretColor:G, flex:1 }} />
+                <div style={{ fontSize:11, color:"#332a1c", letterSpacing:"0.06em", textAlign:"right", marginTop:10 }}>{form.content.length} chars</div>
+              </div>
+            </div>
+          )}
+
+          {/* READ */}
+          {screen === "read" && active && (
+            <div className="screen" style={{ minHeight:"100vh", display:"flex", flexDirection:"column" }}>
+              <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", padding:"52px 20px 16px", borderBottom:"1px solid #221c12", position:"sticky", top:0, background:"#16120e", zIndex:10 }}>
+                <button onClick={() => go("home")} style={{ background:"transparent", border:"none", color:G, fontFamily:"'Lora',serif", fontSize:15, cursor:"pointer", padding:"6px 0", minWidth:60 }}>← Back</button>
+                <span />
+                <button onClick={() => del(active.id)} style={{ background:"transparent", border:"none", color:"#5a3838", fontFamily:"'Lora',serif", fontSize:14, cursor:"pointer", padding:"6px 0", minWidth:60, textAlign:"right" }}>Delete</button>
+              </div>
+              <div style={{ padding:"26px 22px 40px", flex:1 }}>
+                <div style={{ display:"flex", alignItems:"center", gap:12, marginBottom:18, flexWrap:"wrap" }}>
+                  <span style={{ fontSize:12, color:`${G}99`, background:`${G}0f`, border:`1px solid ${G}22`, borderRadius:20, padding:"4px 12px" }}>{active.mood.emoji} {active.mood.label}</span>
+                  <span style={{ fontFamily:"'Playfair Display',serif", fontStyle:"italic", fontSize:13, color:"#4a3e2e" }}>{active.date}</span>
+                </div>
+                <h1 style={{ fontFamily:"'Playfair Display',serif", fontSize:28, fontWeight:600, color:"#e8dcc8", lineHeight:1.3, letterSpacing:"-0.01em", marginBottom:20 }}>{active.title}</h1>
+                <div style={{ display:"flex", alignItems:"center", gap:10, marginBottom:22 }}>
+                  <div style={{ flex:1, height:1, background:"linear-gradient(to right, transparent, #2e2418, transparent)" }} />
+                  <span style={{ fontSize:11, color:`${G}44` }}>✦</span>
+                  <div style={{ flex:1, height:1, background:"linear-gradient(to right, #2e2418, transparent)" }} />
+                </div>
+                <p style={{ fontSize:16, lineHeight:2.1, color:"#b0a080", letterSpacing:"0.01em", marginBottom:36, whiteSpace:"pre-wrap" }}>{active.content}</p>
+
+                {active.loadingReflection && (
+                  <div style={{ background:`${G}08`, border:`1px solid ${G}1e`, borderRadius:14, padding:20 }}>
+                    <div style={{ fontSize:10, letterSpacing:"0.14em", textTransform:"uppercase", color:`${G}77`, marginBottom:12 }}>✦ Writing a reflection...</div>
+                    <div style={{ display:"flex", gap:6, alignItems:"center", height:20 }}>
+                      {[0,0.2,0.4].map((d,i) => <span key={i} style={{ width:6, height:6, borderRadius:"50%", background:`${G}66`, display:"inline-block", animation:`dot 1.4s ${d}s infinite ease-in-out` }} />)}
+                    </div>
+                  </div>
+                )}
+                {!active.loadingReflection && active.reflection && (
+                  <div style={{ background:`${G}08`, border:`1px solid ${G}1e`, borderRadius:14, padding:20, animation:"fadeUp 0.5s ease" }}>
+                    <div style={{ fontSize:10, letterSpacing:"0.14em", textTransform:"uppercase", color:`${G}77`, marginBottom:12 }}>✦ Claude's reflection</div>
+                    <p style={{ fontSize:15, lineHeight:1.95, color:"#a08868", fontStyle:"italic" }}>{active.reflection}</p>
+                  </div>
+                )}
+              </div>
+              <div style={{ height:48 }} />
+            </div>
+          )}
+
+          {/* FAB */}
+          {screen === "home" && (
+            <button className="fab" onClick={() => go("write")} style={{ position:"fixed", bottom:28, right:22, width:62, height:62, borderRadius:"50%", background:`linear-gradient(135deg, ${G}, #8a6432)`, border:"none", color:"#1a1410", cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"center", boxShadow:`0 8px 28px ${G}33`, zIndex:20, fontSize:30, lineHeight:1 }}>+</button>
+          )}
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+
+    // Register SW
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("/sw.js").catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>
